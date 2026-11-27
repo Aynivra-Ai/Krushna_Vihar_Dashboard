@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Krushna Vihar — Riya Call Desk</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script>
+    tailwind.config = { theme: { extend: {
+      colors: {
+        ink:'#0d1b2a', headerNavy:'#0B2545', line:'#223344',
+        teal:'#1fb8a6', tealDark:'#0e8f80',
+        incoming:'#14b8a6', outgoing:'#6366f1',
+        hot:'#f43f5e', warm:'#f59e0b', cold:'#64748b'
+      }, fontFamily:{ sans:['Inter','sans-serif'] }
+    }}}
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body{ font-family:'Inter',system-ui,sans-serif; background:#f4f7fb; }
+    ::-webkit-scrollbar{ width:7px;height:7px } ::-webkit-scrollbar-track{ background:#e9eef5 }
+    ::-webkit-scrollbar-thumb{ background:#cbd5e1;border-radius:4px } ::-webkit-scrollbar-thumb:hover{ background:#94a3b8 }
+    #sidebar ::-webkit-scrollbar-track{ background:transparent } #sidebar ::-webkit-scrollbar-thumb{ background:#2a3b4d }
+    .line-clamp-2{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .seg{ transition:all .15s } .seg.active{ background:#fff !important; box-shadow:0 1px 3px rgba(2,8,23,.18) }
+    .rpill{ transition:all .12s } .rpill.active{ background:#1fb8a6 !important; color:#fff !important; border-color:#1fb8a6 !important }
+    .kpi{ cursor:pointer; transition:transform .08s, box-shadow .12s, border-color .12s }
+    .kpi:hover{ transform:translateY(-2px); box-shadow:0 10px 24px rgba(13,27,42,.10) }
+    .kpi.active{ border-color:#1fb8a6 !important; box-shadow:0 0 0 2px rgba(31,184,166,.25) }
+    @keyframes pulse2{ 0%{transform:scale(1)}50%{transform:scale(1.3)}100%{transform:scale(1)} }
+    .ping{ animation:pulse2 .6s ease 3 }
+    .ackBtn{ transition:background .12s, transform .08s } .ackBtn:active{ transform:scale(.92) }
+    #sidebar{ transition:transform .3s cubic-bezier(.22,.61,.36,1) }
+    #sideScrim{ transition:opacity .3s }
+    #drawer{ transition:transform .32s cubic-bezier(.22,.61,.36,1); transform:translateX(100%) }
+    #drawer.open{ transform:translateX(0) }
+    #drawerScrim{ transition:opacity .32s }
+    .wf{ display:flex; align-items:center; gap:3px; height:52px; cursor:pointer }
+    .wf span{ flex:1; border-radius:3px; background:rgba(255,255,255,.16); transition:background .1s; min-width:2px }
+    .wf span.on{ background:#1fb8a6 }
+    svg{ display:block }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen">
+
+  <!-- ===================== SIDEBAR (the old control bar, now vertical) ===================== -->
+  <aside id="sidebar" class="fixed top-0 left-0 h-full w-64 bg-ink text-white z-50 flex flex-col -translate-x-full lg:translate-x-0 shadow-2xl lg:shadow-none">
+    <div class="h-1.5 bg-gradient-to-r from-headerNavy via-teal to-headerNavy"></div>
+
+    <!-- brand -->
+    <div class="px-5 py-5 border-b border-white/10 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-teal flex items-center justify-center text-white shrink-0 shadow-inner"><span data-ic="city" class="w-6 h-6 block"></span></div>
+        <div class="min-w-0">
+          <h1 class="text-base font-extrabold tracking-tight leading-none truncate">Krushna Vihar</h1>
+          <p class="text-[11px] text-teal font-medium tracking-wide truncate">Riya · Call Desk</p>
+        </div>
+      </div>
+      <button onclick="toggleSidebar(false)" class="lg:hidden text-slate-400 hover:text-white p-1 shrink-0"><span data-ic="xmark" class="w-5 h-5 block"></span></button>
+    </div>
+
+    <!-- controls -->
+    <div class="flex-grow overflow-y-auto px-4 py-5 space-y-6">
+
+      <!-- live -->
+      <div class="flex items-center justify-between bg-emerald-400/10 border border-emerald-400/30 rounded-xl px-3 py-2.5">
+        <span class="inline-flex items-center gap-2 text-[11px] font-bold text-emerald-300">
+          <span class="relative flex h-2.5 w-2.5"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span></span>
+          Live feed
+        </span>
+        <strong id="liveCount" class="text-sm font-extrabold text-white">0</strong>
+      </div>
+
+      <!-- direction -->
+      <div>
+        <p class="text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-2">Direction</p>
+        <div class="flex flex-col gap-1.5">
+          <button data-dir="all" onclick="setDir('all')" class="seg active w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-bold text-slate-700">
+            <span class="flex items-center gap-2"><span data-ic="layers" class="w-3.5 h-3.5 block"></span> All</span>
+            <span id="cAll" class="text-[10px] font-extrabold bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded">0</span>
+          </button>
+          <button data-dir="inbound" onclick="setDir('inbound')" class="seg w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-bold text-white/80 bg-white/5 hover:bg-white/10">
+            <span class="flex items-center gap-2"><span data-ic="arrow-down-left" class="w-3.5 h-3.5 block text-incoming"></span> Incoming</span>
+            <span id="cIn" class="text-[10px] font-extrabold bg-white/15 px-1.5 py-0.5 rounded">0</span>
+          </button>
+          <button data-dir="outbound" onclick="setDir('outbound')" class="seg w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-bold text-white/80 bg-white/5 hover:bg-white/10">
+            <span class="flex items-center gap-2"><span data-ic="arrow-up-right" class="w-3.5 h-3.5 block text-outgoing"></span> Outgoing</span>
+            <span id="cOut" class="text-[10px] font-extrabold bg-white/15 px-1.5 py-0.5 rounded">0</span>
+          </button>
+        </div>
+        <div id="dirHint" class="hidden mt-2 text-[10px] text-teal font-semibold flex items-start gap-1.5 leading-snug">
+          <span data-ic="info" class="w-3.5 h-3.5 block shrink-0 mt-px"></span>
+          <span>No direction split yet — backend must return <code class="bg-black/40 px-1 rounded">inboundLeads</code>/<code class="bg-black/40 px-1 rounded">outboundLeads</code>.</span>
+        </div>
+      </div>
+
+      <!-- range -->
+      <div>
+        <p class="text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-2">Time range</p>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button data-range="1" onclick="setRange('1')" class="rpill px-2.5 py-2 rounded-lg text-[11px] font-bold text-white/70 border border-transparent bg-white/5 hover:bg-white/10">Today</button>
+          <button data-range="7" onclick="setRange('7')" class="rpill px-2.5 py-2 rounded-lg text-[11px] font-bold text-white/70 border border-transparent bg-white/5 hover:bg-white/10">7 days</button>
+          <button data-range="30" onclick="setRange('30')" class="rpill px-2.5 py-2 rounded-lg text-[11px] font-bold text-white/70 border border-transparent bg-white/5 hover:bg-white/10">1 month</button>
+          <button data-range="all" onclick="setRange('all')" class="rpill active px-2.5 py-2 rounded-lg text-[11px] font-bold border border-transparent">All</button>
+        </div>
+      </div>
+
+      <!-- actions -->
+      <div class="space-y-2 pt-1">
+        <button id="bellBtn" onclick="toggleNotif()" class="w-full bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold px-3 py-2.5 rounded-lg flex items-center justify-between transition">
+          <span class="flex items-center gap-2"><span data-ic="bell" class="w-4 h-4 block text-teal"></span> Alerts</span>
+          <strong id="notifBadge" class="bg-hot text-white px-1.5 py-0.5 rounded-full text-[10px] font-extrabold">0</strong>
+        </button>
+        <button onclick="refreshData()" class="w-full bg-teal hover:bg-tealDark text-white text-xs font-semibold px-3 py-2.5 rounded-lg flex items-center justify-center gap-2 transition active:scale-95">
+          <span data-ic="refresh" id="refreshIcon" class="w-4 h-4 block"></span> Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- footer -->
+    <div class="px-4 py-3 border-t border-white/10 text-[11px] text-slate-400 font-semibold">
+      Updated <span id="genAt" class="text-slate-200">—</span>
+    </div>
+  </aside>
+
+  <!-- mobile scrim for the sidebar -->
+  <div id="sideScrim" class="fixed inset-0 bg-ink/55 backdrop-blur-sm opacity-0 pointer-events-none z-40 lg:hidden" onclick="toggleSidebar(false)"></div>
+
+  <!-- ===================== MAIN COLUMN ===================== -->
+  <div class="lg:ml-64 min-h-screen flex flex-col">
+
+    <!-- top bar -->
+    <header class="bg-headerNavy text-white sticky top-0 z-30 shadow-md">
+      <div class="px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button onclick="toggleSidebar(true)" class="lg:hidden text-white/90 hover:text-white p-1 -ml-1 shrink-0"><span data-ic="menu" class="w-6 h-6 block"></span></button>
+          <div class="min-w-0">
+            <h2 class="text-base sm:text-lg font-extrabold tracking-tight leading-none truncate">Call Desk Analytics</h2>
+            <p class="text-[11px] text-teal font-medium tracking-wide truncate">AI Assistant &ldquo;Riya&rdquo;</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="hidden md:inline-flex items-center gap-2 text-xs bg-white/10 px-3 py-1.5 rounded-full border border-teal/20">
+            <span class="relative flex h-2.5 w-2.5"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span></span>
+            <span class="text-slate-200">Live sync</span>
+          </span>
+          <button onclick="openSheet()" class="text-xs bg-white/10 hover:bg-white/20 text-white font-semibold px-3 py-2 rounded-lg transition flex items-center gap-2 border border-white/15">
+            <span data-ic="external" class="w-4 h-4 block text-teal"></span><span class="hidden sm:inline">Open full sheet</span>
+          </button>
+          <button onclick="exportExcel()" class="text-xs bg-teal hover:bg-tealDark text-white font-semibold px-3 py-2 rounded-lg transition flex items-center gap-2">
+            <span data-ic="download" class="w-4 h-4 block"></span><span>Export</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-[1400px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6 flex-grow">
+
+      <!-- config banner (shown only when API_URL is not set) -->
+      <div id="cfgBanner" class="hidden bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold px-4 py-3 rounded-xl flex items-center gap-2">
+        <span data-ic="info" class="w-4 h-4 block shrink-0"></span>
+        <span>Showing sample data. Open this file and set <code class="bg-amber-100 px-1 rounded">API_URL</code> (top of the script) to your Apps Script Web App <code class="bg-amber-100 px-1 rounded">/exec</code> URL to go live.</span>
+      </div>
+
+      <!-- filters -->
+      <section class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">Temperature</label>
+            <select id="fTemp" onchange="onFilterChange()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg p-2 focus:bg-white focus:border-teal outline-none">
+              <option value="all">All</option><option>Hot</option><option>Warm</option><option>Cold</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">Outcome</label>
+            <select id="fOutcome" onchange="onFilterChange()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg p-2 focus:bg-white focus:border-teal outline-none">
+              <option value="all">All</option><option value="visit">Visit booked</option><option value="callback">Callback</option><option value="pickup">Pickup</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">Purpose</label>
+            <select id="fPurpose" onchange="onFilterChange()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg p-2 focus:bg-white focus:border-teal outline-none"><option value="all">All</option></select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">Sort by</label>
+            <select id="fSort" onchange="onFilterChange()" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg p-2 focus:bg-white focus:border-teal outline-none">
+              <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="az">Name A–Z</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">Search</label>
+            <div class="relative">
+              <input id="fSearch" onkeyup="onFilterChange()" placeholder="Name, phone, summary…" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg p-2 pr-7 focus:bg-white focus:border-teal outline-none">
+              <span data-ic="search" class="w-3.5 h-3.5 block absolute right-2.5 top-2.5 text-slate-400"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- KPI CARDS -->
+      <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div class="kpi bg-white rounded-2xl p-4 border-2 border-teal shadow-sm active" data-kpi="all" onclick="kpiClick('all')">
+          <div class="flex items-center justify-between"><div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total leads</div><div class="w-7 h-7 rounded-lg bg-teal/10 text-teal flex items-center justify-center"><span data-ic="headset" class="w-4 h-4 block"></span></div></div>
+          <div class="text-3xl font-extrabold text-ink my-1" id="vAll">0</div>
+          <div class="text-[11px] text-slate-500" id="rAll">In 0 · Out 0</div>
+        </div>
+        <div class="kpi bg-white rounded-2xl p-4 border border-slate-200 shadow-sm" data-kpi="visit" onclick="kpiClick('visit')">
+          <div class="flex items-center justify-between"><div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Visits booked</div><div class="w-7 h-7 rounded-lg bg-teal/10 text-teal flex items-center justify-center"><span data-ic="user-check" class="w-4 h-4 block"></span></div></div>
+          <div class="text-3xl font-extrabold text-teal my-1" id="vVisit">0</div>
+          <div class="text-[11px] text-slate-500" id="rVisit">In 0 · Out 0</div>
+        </div>
+        <div class="kpi bg-white rounded-2xl p-4 border border-slate-200 shadow-sm" data-kpi="hot" onclick="kpiClick('hot')">
+          <div class="flex items-center justify-between"><div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Hot leads</div><div class="w-7 h-7 rounded-lg bg-rose-50 text-hot flex items-center justify-center"><span data-ic="flame" class="w-4 h-4 block"></span></div></div>
+          <div class="text-3xl font-extrabold text-hot my-1" id="vHot">0</div>
+          <div class="text-[11px] text-slate-500" id="rHot">In 0 · Out 0</div>
+        </div>
+        <div class="kpi bg-white rounded-2xl p-4 border border-slate-200 shadow-sm" data-kpi="callback" onclick="kpiClick('callback')">
+          <div class="flex items-center justify-between"><div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Callbacks</div><div class="w-7 h-7 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center"><span data-ic="phone" class="w-4 h-4 block"></span></div></div>
+          <div class="text-3xl font-extrabold text-sky-600 my-1" id="vCb">0</div>
+          <div class="text-[11px] text-slate-500"><span id="rExec">0</span> need executive</div>
+        </div>
+        <div class="kpi bg-white rounded-2xl p-4 border border-slate-200 shadow-sm" data-kpi="pickup" onclick="kpiClick('pickup')">
+          <div class="flex items-center justify-between"><div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Cab pickups</div><div class="w-7 h-7 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center"><span data-ic="car" class="w-4 h-4 block"></span></div></div>
+          <div class="text-3xl font-extrabold text-purple-600 my-1" id="vPk">0</div>
+          <div class="text-[11px] text-slate-500" id="rPk">In 0 · Out 0</div>
+        </div>
+        <div class="kpi bg-white rounded-2xl p-4 border border-slate-200 shadow-sm col-span-2 sm:col-span-1" data-kpi="noanswer" id="kNo" onclick="kpiClick('noanswer')">
+          <div class="flex items-center justify-between"><div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">No pickup · 3 tries</div><div class="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center"><span data-ic="phone" class="w-4 h-4 block"></span></div></div>
+          <div class="text-3xl font-extrabold text-slate-500 my-1" id="vNo">0</div>
+          <div class="text-[11px] text-slate-500" id="rNo">Outgoing · exhausted</div>
+        </div>
+      </section>
+
+      <!-- CHARTS -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm lg:col-span-2">
+          <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+            <div><h3 class="text-sm font-bold text-ink">Hourly Call Volume vs On-Site Arrivals</h3><p class="text-[11px] text-slate-400">Inbound, outbound &amp; booked visits by hour</p></div>
+            <div class="flex items-center gap-3 text-[11px] font-semibold">
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-incoming"></span>Inbound</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-outgoing"></span>Outbound</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-tealDark"></span>Visits</span>
+            </div>
+          </div>
+          <div class="h-64 relative"><canvas id="hourChart"></canvas></div>
+        </div>
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <h3 class="text-sm font-bold text-ink">Channel &amp; Lead Split</h3>
+          <p class="text-[11px] text-slate-400 mb-4">Conversion by direction</p>
+          <div class="space-y-4">
+            <div>
+              <div class="flex items-center justify-between text-[11px] font-bold mb-1"><span class="text-incoming flex items-center gap-1"><span data-ic="arrow-down-left" class="w-3 h-3 block"></span> Inbound Conversion</span><span id="convInLbl" class="text-ink">0%</span></div>
+              <div class="h-2.5 bg-slate-100 rounded-full overflow-hidden"><div id="convInBar" class="h-full bg-incoming rounded-full" style="width:0%"></div></div>
+            </div>
+            <div>
+              <div class="flex items-center justify-between text-[11px] font-bold mb-1"><span class="text-outgoing flex items-center gap-1"><span data-ic="arrow-up-right" class="w-3 h-3 block"></span> Outbound Conversion</span><span id="convOutLbl" class="text-ink">0%</span></div>
+              <div class="h-2.5 bg-slate-100 rounded-full overflow-hidden"><div id="convOutBar" class="h-full bg-outgoing rounded-full" style="width:0%"></div></div>
+            </div>
+          </div>
+          <div class="mt-5 pt-4 border-t border-slate-100">
+            <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">Lead Temperature</div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="bg-rose-50 border border-rose-200 rounded-lg py-2"><div class="text-lg font-extrabold text-hot" id="tHot">0</div><div class="text-[10px] font-semibold text-rose-500">Hot</div></div>
+              <div class="bg-amber-50 border border-amber-200 rounded-lg py-2"><div class="text-lg font-extrabold text-warm" id="tWarm">0</div><div class="text-[10px] font-semibold text-amber-500">Warm</div></div>
+              <div class="bg-slate-50 border border-slate-200 rounded-lg py-2"><div class="text-lg font-extrabold text-slate-600" id="tCold">0</div><div class="text-[10px] font-semibold text-slate-400">Cold</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TABLE -->
+      <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="bg-headerNavy px-6 py-4 text-white flex flex-wrap items-center justify-between gap-3">
+          <div><h3 class="text-sm font-bold">Detailed Calls &amp; Customer Queries</h3><p class="text-xs text-slate-300">Direction, caller, score, visits, callbacks, outcome &amp; summary</p></div>
+          <div id="drillChip" class="hidden items-center gap-2 bg-white/10 border border-white/20 text-white text-xs px-3 py-1.5 rounded-full"><span>Showing: <strong id="drillLabel">All</strong></span><button onclick="kpiClick('all')" class="hover:text-teal"><span data-ic="xmark" class="w-3.5 h-3.5 block"></span></button></div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full min-w-[1040px] table-fixed text-left border-collapse text-xs">
+            <colgroup><col style="width:5%"><col style="width:16%"><col style="width:7%"><col style="width:13%"><col style="width:11%"><col style="width:12%"><col style="width:12%"><col style="width:18%"><col style="width:6%"></colgroup>
+            <thead>
+              <tr class="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 uppercase tracking-wider text-[10px]">
+                <th class="py-3 px-3">Dir</th><th class="py-3 px-3">Caller</th><th class="py-3 px-3">Score</th><th class="py-3 px-3">Purpose &amp; visitors</th>
+                <th class="py-3 px-3">Site visit</th><th class="py-3 px-3">Callback</th><th class="py-3 px-3">Outcome</th><th class="py-3 px-3">Summary</th><th class="py-3 px-3 text-center">Rec</th>
+              </tr>
+            </thead>
+            <tbody id="tbody" class="divide-y divide-slate-100 text-slate-700"></tbody>
+          </table>
+        </div>
+        <div class="bg-slate-50 px-6 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+          <div>Showing <span id="rangeLbl" class="font-bold text-ink">0</span> of <span id="totCount" class="font-bold text-ink">0</span></div>
+          <div id="pager" class="flex items-center gap-1"></div>
+          <span class="text-[11px] text-slate-400">Krushna Vihar · Riya CRM</span>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bg-white border-t border-slate-200 py-4 px-6 text-center text-xs text-slate-400">Krushna Vihar · Riya Call Desk &copy; 2026</footer>
+  </div>
+
+  <!-- ===================== NOTIFICATION PANEL (flyout) ===================== -->
+  <div id="notifPanel" class="hidden fixed top-20 left-4 lg:left-[17rem] w-[380px] max-w-[92vw] bg-white text-slate-800 rounded-xl shadow-2xl border border-slate-200 overflow-hidden z-[55]">
+    <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+      <span class="text-sm font-bold text-ink flex items-center gap-2"><span data-ic="check" class="w-4 h-4 block text-teal"></span> Action desk</span>
+      <button onclick="toggleNotif()" class="text-slate-400 hover:text-slate-600"><span data-ic="xmark" class="w-4 h-4 block"></span></button>
+    </div>
+    <div class="max-h-[70vh] overflow-y-auto divide-y divide-slate-100" id="notifBody"><div class="p-6 text-center text-slate-400 text-sm">Loading…</div></div>
+  </div>
+
+  <!-- ===================== DRAWER ===================== -->
+  <div id="drawerScrim" class="fixed inset-0 bg-ink/55 backdrop-blur-sm opacity-0 pointer-events-none z-40" onclick="closeDrawer()"></div>
+  <aside id="drawer" class="fixed top-0 right-0 h-full w-full max-w-[480px] bg-slate-50 shadow-2xl z-50 flex flex-col">
+    <div class="px-5 py-4 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div id="dDirIcon" class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 bg-teal/10 text-teal"></div>
+        <div class="min-w-0"><h4 class="font-bold text-base text-ink truncate" id="dName">—</h4><p class="text-xs text-slate-500 truncate"><a id="dPhone" href="#" class="text-teal font-semibold">—</a> <span id="dCallTime"></span></p></div>
+      </div>
+      <button onclick="closeDrawer()" class="text-slate-400 hover:text-slate-700 p-1 shrink-0"><span data-ic="xmark" class="w-5 h-5 block"></span></button>
+    </div>
+    <div class="flex-grow overflow-y-auto p-5 space-y-4">
+      <div id="dAudioCard" class="bg-ink rounded-2xl p-5 text-white">
+        <div class="flex items-center justify-between mb-3"><span class="text-sm font-bold flex items-center gap-2 text-teal"><span data-ic="volume" class="w-4 h-4 block"></span> HD Audio Recording</span><span class="text-xs font-semibold text-white/60" id="dDuration">—</span></div>
+        <div class="wf mb-4" id="dWave"></div>
+        <div class="flex items-center justify-between">
+          <button id="dPlayBtn" onclick="togglePlay()" class="bg-teal hover:bg-tealDark text-white text-sm font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 transition active:scale-95"><span id="dPlayIcon" class="w-4 h-4 block"></span> <span id="dPlayLbl">Play Audio</span></button>
+          <span class="text-xs font-semibold text-white/60">Progress: <span id="dProgress">0%</span></span>
+        </div>
+        <audio id="aud" class="hidden"></audio>
+      </div>
+      <div id="dNoAudio" class="hidden bg-white border border-dashed border-slate-300 rounded-2xl p-5 text-center text-sm text-slate-400"><span data-ic="mic-off" class="w-6 h-6 block mx-auto mb-1"></span> No recording available for this call.</div>
+
+      <div class="bg-white rounded-2xl p-4 border border-slate-200">
+        <div class="text-sm font-bold text-ink flex items-center gap-2 mb-2"><span data-ic="sparkles" class="w-4 h-4 block text-teal"></span> AI Conversation Summary &amp; Intent</div>
+        <p id="dSummary" class="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">—</p>
+        <div id="dPills" class="flex flex-wrap gap-2 mt-3"></div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 border border-slate-200">
+        <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">Next step</div>
+        <p id="dAction" class="text-sm text-slate-700">—</p>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 flex items-center justify-between gap-3">
+        <div><div class="text-sm font-bold text-ink">Site Visit Status</div><div class="text-[11px] text-slate-500" id="dVisitWhen">Update arrival status</div></div>
+        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+          <button id="dVisited" onclick="setArrived(true)" class="px-3 py-1.5 rounded-lg text-xs font-bold transition">Visited</button>
+          <button id="dPending" onclick="setArrived(false)" class="px-3 py-1.5 rounded-lg text-xs font-bold transition">Pending</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 border border-slate-200">
+        <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-3">Full Speaker Transcript</div>
+        <div id="dTranscript" class="space-y-3"></div>
+      </div>
+    </div>
+  </aside>
+
+  <div id="toasts" class="fixed bottom-4 right-4 z-[60] space-y-2"></div>
+
+  <script>
+    /* =========================================================================
+       BACKEND CONFIG — set these two, then host anywhere (GitHub Pages, etc.)
+       API_URL  : your Apps Script Web App URL ending in /exec
+                  (Deploy > Manage deployments. MUST be "Execute as: Me",
+                   "Who has access: Anyone".)
+       API_TOKEN: leave '' unless you set DASHBOARD_KEY in Script Properties.
+                  NOTE: a token in this file is visible in view-source — it is
+                  obscurity, not security. Keep the repo private regardless.
+       ========================================================================= */
+    const API_URL   = "";   // <-- PASTE your https://script.google.com/.../exec URL here
+    const API_TOKEN = "";   // <-- optional, must match DASHBOARD_KEY script property if used
+
+    /* ===== inline SVG icons ===== */
+    const ICN = {
+      'xmark':{d:['M18 6 6 18','m6 6 12 12']},
+      'menu':{d:['M4 6h16','M4 12h16','M4 18h16']},
+      'arrow-down-left':{d:['M17 7 7 17','M17 17H7V7']},
+      'arrow-up-right':{d:['M7 7h10v10','M7 17 17 7']},
+      'layers':{d:['M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z','M2 12.1l9.17 4.16a2 2 0 0 0 1.66 0L22 12.1','M2 16.1l9.17 4.16a2 2 0 0 0 1.66 0L22 16.1']},
+      'bell':{d:['M10.27 21a2 2 0 0 0 3.46 0','M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33']},
+      'refresh':{d:['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8','M3 3v5h5']},
+      'external':{d:['M15 3h6v6','M10 14 21 3','M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6']},
+      'download':{d:['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4','M7 10l5 5 5-5','M12 15V3']},
+      'info':{c:[[12,12,10]],d:['M12 16v-4','M12 8h.01']},
+      'user-check':{d:['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2','m16 11 2 2 4-4'],c:[[9,7,4]]},
+      'flame':{d:['M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5Z']},
+      'phone':{d:['M13.83 16.57a1 1 0 0 0 1.21-.3l.36-.47A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.47.35a1 1 0 0 0-.29 1.23 14 14 0 0 0 6.39 6.39Z']},
+      'car':{d:['M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2','M7 17h8'],c:[[7,17,2],[17,17,2]]},
+      'search':{c:[[11,11,8]],d:['m21 21-4.3-4.3']},
+      'volume':{d:['M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z','M16 9a5 5 0 0 1 0 6','M19.36 18.36a9 9 0 0 0 0-12.72']},
+      'play':{fill:'M6 3 20 12 6 21Z'},
+      'pause':{fill:'M6 4h4v16H6zM14 4h4v16h-4z'},
+      'sparkles':{d:['M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z']},
+      'mic-off':{d:['m2 2 20 20','M18.89 13.23A7.12 7.12 0 0 0 19 12v-2','M5 10v2a7 7 0 0 0 12 5','M15 9.34V5a3 3 0 0 0-5.68-1.33','M9 9v3a3 3 0 0 0 5.12 2.12','M12 19v3']},
+      'check':{d:['M20 6 9 17l-5-5']},
+      'folder-open':{d:['m6 14 1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.66.9l.82 1.2a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v2']},
+      'headset':{d:['M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5a9 9 0 0 1 18 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3']},
+      'city':{d:['M4 22V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v17','M9 22v-4h6v4','M8 7h.01','M12 7h.01','M16 7h.01','M8 11h.01','M12 11h.01','M16 11h.01','M8 15h.01','M16 15h.01','M2 22h20']}
+    };
+    function ic(name, cls){
+      const i=ICN[name]; if(!i) return '';
+      if(i.fill) return '<svg viewBox="0 0 24 24" class="'+(cls||'')+'" fill="currentColor" aria-hidden="true"><path d="'+i.fill+'"/></svg>';
+      let inner=(i.d||[]).map(d=>'<path d="'+d+'"/>').join('')+(i.c||[]).map(c=>'<circle cx="'+c[0]+'" cy="'+c[1]+'" r="'+c[2]+'"/>').join('');
+      return '<svg viewBox="0 0 24 24" class="'+(cls||'')+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+inner+'</svg>';
+    }
+    function paintIcons(root){ (root||document).querySelectorAll('[data-ic]').forEach(el=>{ el.innerHTML=ic(el.getAttribute('data-ic'),'w-full h-full'); }); }
+
+    /* ===== state ===== */
+    let ALL=[], KEYMAP={}, activeKpi='all', activeDir='all', activeRange='all';
+    let TABLE_ROWS=[], currentPage=1; const PAGE_SIZE=10;
+    let hourChart=null, drawerKey=null, sheetUrl='';
+    const LOCAL_ACK={}, POLL_MS=600000;
+
+    const SAMPLE_IN=[
+      { leadId:'S1', name:'Rohan Patil', phone:'+91 98201 44321', origin:'Kalyan', config_of_interest:'2 BHK', temp:'Hot', status:'Booked', purpose:'Family_home', visitors:'2', visitDate:'2026-11-16', visitTime:'16:00', callbackAt:'', callMs:Date.now()-3600000, pickup:true, needsExec:false, summary:'Wants 2 BHK for family, booked a visit. Asked about parking & possession date.', transcript:'Riya: Namaste! Krushna Vihar se Riya.\nRohan: 2 BHK dekhna tha.\nRiya: Sunday 4 baje visit book kar doon?', recordingUrl:'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3', visitAck:false, callbackAck:false, pickupAck:false, arrived:false }
+    ];
+    const SAMPLE_OUT=[
+      { leadId:'S2', name:'Meena Shah', phone:'+91 99876 11234', origin:'Dombivli', config_of_interest:'1 BHK', temp:'Warm', status:'Human-callback', purpose:'Investment', visitors:'1', visitDate:'', visitTime:'', callbackAt:'2026-11-17 11:00', callMs:Date.now()-90000000, pickup:false, needsExec:true, summary:'Outbound follow-up. Wants an expert to explain the payment plan.', transcript:'Riya: Hello Meena ji.\nMeena: Expert se baat karni hai.', recordingUrl:'', visitAck:false, callbackAck:false, pickupAck:false, arrived:false },
+      { leadId:'S3', name:'Imran Khan', phone:'+91 90000 55667', origin:'Thane', config_of_interest:'2 BHK', temp:'Cold', status:'Exhausted', purpose:'Investment', visitors:'', visitDate:'', visitTime:'', callbackAt:'', callMs:Date.now()-100000000, pickup:false, needsExec:false, summary:'No answer after 3 attempts.', transcript:'', recordingUrl:'', visitAck:false, callbackAck:false, pickupAck:false, arrived:false }
+    ];
+
+    window.onload=function(){
+      paintIcons(); initWave(); loadSheetUrl(); refreshData(); setInterval(pollData, POLL_MS);
+      const a=document.getElementById('aud');
+      a.addEventListener('loadedmetadata', onMeta); a.addEventListener('timeupdate', onTime); a.addEventListener('ended', onEnded);
+    };
+    document.addEventListener('click', function(e){
+      const p=document.getElementById('notifPanel'), b=document.getElementById('bellBtn');
+      if(!p.classList.contains('hidden') && !p.contains(e.target) && !b.contains(e.target)) p.classList.add('hidden');
+    });
+
+    /* ===== sidebar (mobile) ===== */
+    function toggleSidebar(open){
+      const sb=document.getElementById('sidebar'), sc=document.getElementById('sideScrim');
+      if(open){ sb.classList.remove('-translate-x-full'); sc.classList.remove('opacity-0','pointer-events-none'); }
+      else { sb.classList.add('-translate-x-full'); sc.classList.add('opacity-0','pointer-events-none'); }
+    }
+
+    /* ===== backend (fetch against the Apps Script Web App) ===== */
+    function apiGet(params){
+      const u=new URL(API_URL);
+      Object.keys(params).forEach(k=>u.searchParams.set(k,params[k]));
+      if(API_TOKEN) u.searchParams.set('key',API_TOKEN);
+      return fetch(u.toString(),{method:'GET',redirect:'follow'}).then(r=>r.json());
+    }
+    function refreshData(){ fetchPayload(false); }
+    function pollData(){ fetchPayload(true); }
+    function fetchPayload(isPoll){
+      const ic2=document.getElementById('refreshIcon'); if(!isPoll && ic2) ic2.classList.add('animate-spin');
+      if(!API_URL){
+        setTimeout(()=>{ if(ic2) ic2.classList.remove('animate-spin'); showConfigBanner(); onPayload({inboundLeads:SAMPLE_IN,outboundLeads:SAMPLE_OUT,generatedAt:'(sample)'},isPoll); },120);
+        return;
+      }
+      apiGet({action:'payload'})
+        .then(p=>{ if(ic2) ic2.classList.remove('animate-spin'); if(!p || p.ok===false){ throw new Error((p&&p.error)||'bad payload'); } onPayload(p,isPoll); })
+        .catch(err=>{ if(ic2) ic2.classList.remove('animate-spin'); console.warn('fetchPayload:',err); if(!isPoll) toast('⚠️ Could not reach backend — check API_URL & that the Web App is deployed to "Anyone"'); });
+    }
+    function showConfigBanner(){ const b=document.getElementById('cfgBanner'); if(b) b.classList.remove('hidden'); }
+
+    /* ===== data adapter (this project's shape) ===== */
+    function deriveOutcome(l){
+      const s=String(l.status||'');
+      if(l.pickup) return 'Cab pickup';
+      if(s==='Booked'||l.visitDate) return 'Visit booked';
+      if(s==='Human-callback'||s==='Review'||l.needsExec) return 'Exec callback';
+      if(s==='Callback') return 'Callback';
+      if(s==='Interested') return 'Interested';
+      if(s==='Not-interested') return 'Not interested';
+      if(s==='Do-not-call') return 'Do not call';
+      if(s==='Wrong-number') return 'Wrong number';
+      if(s==='Exhausted') return 'No answer';
+      if(s==='Queued') return 'Queued';
+      if(s==='Calling') return 'Calling';
+      return s||'—';
+    }
+    function deriveAction(l){
+      if(l.pickup) return 'Pickup from '+(l.origin||'origin')+' — team to confirm.';
+      if(l.visitDate) return 'Site visit: '+l.visitDate+(l.visitTime?' '+l.visitTime:'')+'. Team confirms slot.';
+      if(l.needsExec) return 'Executive callback requested.';
+      if(l.callbackAt) return 'Agent callback: '+l.callbackAt+'.';
+      return '—';
+    }
+    function adapt(raw, direction){
+      const outcome=deriveOutcome(raw);
+      const exec=!!raw.needsExec;
+      return {
+        _key:String(raw.leadId||''), leadId:String(raw.leadId||''), direction:direction,
+        name:raw.name||'Unknown', phone:raw.phone||'—', area:raw.origin||'', config:raw.config_of_interest||raw.config||'',
+        temp:raw.temp||'Cold', outcome:outcome, purpose:raw.purpose||'', visitors:raw.visitors||'',
+        visitDate:raw.visitDate||'', visitTime:raw.visitTime||'', callbackAt:raw.callbackAt||'',
+        callMs:raw.callMs||0, callDate:raw.callMs?new Date(raw.callMs).toISOString().slice(0,10):'',
+        callDisplay:raw.callMs?fmtDisp(raw.callMs):'', pickup:!!raw.pickup, exec:exec,
+        needsCallback:/callback/i.test(outcome)||!!raw.callbackAt||exec,
+        exhausted:(direction==='outbound' && /no answer/i.test(outcome)),
+        summary:raw.summary||'No summary available.', action:deriveAction(raw),
+        transcript:raw.transcript||raw.raw_transcript||'', recordingUrl:raw.recordingUrl||'',
+        visitAck:!!raw.visitAck, callbackAck:!!raw.callbackAck, pickupAck:!!raw.pickupAck, arrived:!!raw.arrived
+      };
+    }
+    function collectLeads(p){
+      if(!p) return [];
+      const inb=(p.inboundLeads||[]).map(l=>adapt(l,'inbound'));
+      const out=(p.outboundLeads||[]).map(l=>adapt(l,'outbound'));
+      return inb.concat(out);
+    }
+    function onPayload(p,isPoll){
+      ALL=collectLeads(p);
+      KEYMAP={}; ALL.forEach((l,i)=>{ l._key=l._key||('k'+i); KEYMAP[l._key]=l; });
+      ALL.forEach(l=>{ if(l.visitAck) LOCAL_ACK[l._key+'|visit']=true; if(l.callbackAck) LOCAL_ACK[l._key+'|callback']=true; if(l.pickupAck) LOCAL_ACK[l._key+'|pickup']=true; });
+      setTxt('genAt',(p&&p.generatedAt)||'—');
+      if(p&&p.sheetUrl) sheetUrl=p.sheetUrl;
+      buildPurposeOptions(); renderToggleCounts(); detectNew(); buildNotifications();
+      if(!drawerOpen()) applyFilters();
+    }
+    function drawerOpen(){ return document.getElementById('drawer').classList.contains('open'); }
+    function fmtDisp(ms){ const d=new Date(ms); const M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      return d.getDate()+' '+M[d.getMonth()]+', '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+
+    function buildPurposeOptions(){
+      const sel=document.getElementById('fPurpose'), cur=sel.value;
+      const set=[...new Set(ALL.map(l=>l.purpose).filter(Boolean))].sort();
+      sel.innerHTML='<option value="all">All</option>'+set.map(p=>'<option value="'+esc(p)+'">'+esc(p)+'</option>').join('');
+      if([...sel.options].some(o=>o.value===cur)) sel.value=cur;
+    }
+    function renderToggleCounts(){
+      const inb=ALL.filter(l=>l.direction==='inbound').length, out=ALL.filter(l=>l.direction==='outbound').length;
+      setTxt('cAll',ALL.length); setTxt('cIn',inb); setTxt('cOut',out);
+      document.getElementById('dirHint').classList.toggle('hidden', !(ALL.length>0 && inb===0 && out===0));
+    }
+    function setDir(d){ activeDir=d; currentPage=1;
+      document.querySelectorAll('[data-dir]').forEach(b=>{ const on=b.getAttribute('data-dir')===d; b.classList.toggle('active',on); b.classList.toggle('text-slate-700',on); b.classList.toggle('text-white/80',!on); });
+      applyFilters();
+    }
+    function setRange(r){ activeRange=r; currentPage=1;
+      document.querySelectorAll('[data-range]').forEach(b=>{ const on=b.getAttribute('data-range')===r; b.classList.toggle('active',on); b.classList.toggle('text-white/70',!on); });
+      applyFilters();
+    }
+    function onFilterChange(){ currentPage=1; applyFilters(); }
+
+    function currentFiltered(){
+      const t=val('fTemp'), o=val('fOutcome'), pu=val('fPurpose'), q=val('fSearch').toLowerCase().trim(), now=Date.now();
+      return ALL.filter(l=>{
+        if(activeDir!=='all' && l.direction!==activeDir) return false;
+        if(activeRange!=='all' && l.callMs){
+          if(activeRange==='1'){ if(new Date(l.callMs).toDateString()!==new Date().toDateString()) return false; }
+          else { const days=parseInt(activeRange,10); if(now-l.callMs>days*86400000) return false; }
+        }
+        if(t!=='all' && l.temp!==t) return false;
+        if(o==='visit' && !/visit/i.test(l.outcome)) return false;
+        if(o==='callback' && !/callback/i.test(l.outcome)) return false;
+        if(o==='pickup' && !l.pickup) return false;
+        if(pu!=='all' && l.purpose!==pu) return false;
+        if(q){ const h=((l.name||'')+' '+(l.phone||'')+' '+(l.area||'')+' '+(l.config||'')+' '+(l.summary||'')).toLowerCase(); if(h.indexOf(q)<0) return false; }
+        return true;
+      });
+    }
+    function applyFilters(){
+      let f=currentFiltered(); const s=val('fSort');
+      if(s==='newest') f.sort((a,b)=>(b.callMs||0)-(a.callMs||0));
+      else if(s==='oldest') f.sort((a,b)=>(a.callMs||0)-(b.callMs||0));
+      else if(s==='az') f.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+      renderKPIs(f); renderChannel(f); renderCharts(f);
+      let rows=f;
+      if(activeKpi==='visit') rows=f.filter(l=>/visit/i.test(l.outcome));
+      else if(activeKpi==='hot') rows=f.filter(l=>l.temp==='Hot');
+      else if(activeKpi==='callback') rows=f.filter(l=>/callback/i.test(l.outcome));
+      else if(activeKpi==='pickup') rows=f.filter(l=>l.pickup);
+      else if(activeKpi==='noanswer') rows=f.filter(l=>l.exhausted);
+      TABLE_ROWS=rows; clampPage_(); renderPage();
+    }
+    function val(id){ return document.getElementById(id).value; }
+
+    function renderKPIs(f){
+      const by=fn=>{ const s=f.filter(fn); return {n:s.length, i:s.filter(l=>l.direction==='inbound').length, o:s.filter(l=>l.direction==='outbound').length}; };
+      const set=(v,r,st)=>{ setTxt(v,st.n); if(r) setTxt(r,'In '+st.i+' · Out '+st.o); };
+      set('vAll','rAll', by(()=>true));
+      set('vVisit','rVisit', by(l=>/visit/i.test(l.outcome)));
+      set('vHot','rHot', by(l=>l.temp==='Hot'));
+      set('vCb',null, by(l=>/callback/i.test(l.outcome))); setTxt('rExec', f.filter(l=>l.exec).length);
+      set('vPk','rPk', by(l=>l.pickup));
+      const noAns=f.filter(l=>l.exhausted).length;
+      setTxt('vNo', activeDir==='inbound' ? '—' : noAns);
+      const kNo=document.getElementById('kNo'); kNo.style.opacity = activeDir==='inbound' ? '.45' : '1';
+      setTxt('rNo', activeDir==='inbound' ? 'N/A for incoming' : 'Outgoing · exhausted');
+      setTxt('liveCount', f.length); setTxt('totCount', f.length);
+    }
+    function renderChannel(f){
+      const inb=f.filter(l=>l.direction==='inbound'), out=f.filter(l=>l.direction==='outbound');
+      const ci=inb.length? Math.round(inb.filter(l=>/visit/i.test(l.outcome)).length/inb.length*100):0;
+      const co=out.length? Math.round(out.filter(l=>/visit/i.test(l.outcome)).length/out.length*100):0;
+      setTxt('convInLbl',ci+'%'); setTxt('convOutLbl',co+'%');
+      document.getElementById('convInBar').style.width=ci+'%'; document.getElementById('convOutBar').style.width=co+'%';
+      setTxt('tHot',f.filter(l=>l.temp==='Hot').length); setTxt('tWarm',f.filter(l=>l.temp==='Warm').length); setTxt('tCold',f.filter(l=>l.temp==='Cold').length);
+    }
+    function renderCharts(f){
+      const inH=new Array(24).fill(0), outH=new Array(24).fill(0), viH=new Array(24).fill(0);
+      f.forEach(l=>{ if(!l.callMs) return; const h=new Date(l.callMs).getHours();
+        if(l.direction==='outbound') outH[h]++; else inH[h]++; if(/visit/i.test(l.outcome)) viH[h]++; });
+      let lo=24, hi=-1; for(let h=0;h<24;h++){ if(inH[h]||outH[h]||viH[h]){ if(h<lo)lo=h; if(h>hi)hi=h; } }
+      if(hi<0){ lo=9; hi=18; } lo=Math.max(0,lo-1); hi=Math.min(23,hi+1);
+      const labels=[], din=[], dout=[], dvi=[];
+      for(let h=lo;h<=hi;h++){ labels.push(fmtHour(h)); din.push(inH[h]); dout.push(outH[h]); dvi.push(viH[h]); }
+      const ctx=document.getElementById('hourChart').getContext('2d');
+      if(hourChart) hourChart.destroy();
+      hourChart=new Chart(ctx,{type:'bar',data:{labels:labels,datasets:[
+        {label:'Inbound',data:din,backgroundColor:'#14b8a6',borderRadius:4,barPercentage:.7,categoryPercentage:.7},
+        {label:'Outbound',data:dout,backgroundColor:'#6366f1',borderRadius:4,barPercentage:.7,categoryPercentage:.7},
+        {label:'Visits',data:dvi,backgroundColor:'#0e8f80',borderRadius:4,barPercentage:.7,categoryPercentage:.7}
+      ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{precision:0},grid:{color:'#eef2f7'}},x:{grid:{display:false}}}}});
+    }
+    function fmtHour(h){ const ap=h<12?'AM':'PM'; let hh=h%12; if(hh===0)hh=12; return hh+' '+ap; }
+
+    /* ===== table ===== */
+    function dirBadge(dir){
+      if(dir==='inbound') return '<span class="inline-flex w-7 h-7 rounded-lg bg-teal-100 text-teal-700 items-center justify-center" title="Incoming">'+ic('arrow-down-left','w-3.5 h-3.5')+'</span>';
+      return '<span class="inline-flex w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 items-center justify-center" title="Outgoing">'+ic('arrow-up-right','w-3.5 h-3.5')+'</span>';
+    }
+    function tcls(t){ return t==='Hot'?'bg-rose-100 text-rose-700 border-rose-200':t==='Warm'?'bg-amber-100 text-amber-700 border-amber-200':'bg-slate-100 text-slate-600 border-slate-200'; }
+    function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function visitWhen(l){ return l.visitDate?(l.visitDate+(l.visitTime?' '+l.visitTime:'')):''; }
+
+    function renderTable(rows){
+      const tb=document.getElementById('tbody');
+      if(!rows.length){ tb.innerHTML='<tr><td colspan="9" class="py-8 text-center text-slate-400 font-medium"><span class="inline-block w-7 h-7 mb-2">'+ic('folder-open','w-7 h-7')+'</span><br>No calls match these filters.</td></tr>'; return; }
+      tb.innerHTML=rows.map(l=>{
+        const visitHTML=l.visitDate?'<span class="font-bold text-emerald-700">'+esc(visitWhen(l))+'</span>':'<span class="text-slate-300">—</span>';
+        let cbHTML='<span class="text-slate-300">—</span>';
+        if(l.callbackAt||l.exec) cbHTML=(l.callbackAt?'<span class="font-bold text-ink">'+esc(l.callbackAt)+'</span>':'')+(l.exec?' <span class="inline-block text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1 rounded">Exec</span>':'');
+        let outHTML='<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">'+(esc(l.outcome)||'—')+'</span>';
+        if(l.pickup) outHTML+=' <span class="inline-block text-[9px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-1 rounded">🚖 '+(esc(l.area)||'Pickup')+'</span>';
+        const summaryCell=l.summary?'<div class="cursor-pointer group" onclick="openDrawer(\''+l._key+'\')"><p class="text-slate-600 line-clamp-2 group-hover:text-teal">'+esc(l.summary)+'</p><span class="text-[10px] text-teal font-semibold">Open ▸</span></div>':'<span class="text-slate-300">—</span>';
+        const rec=l.recordingUrl?'<button onclick="openDrawer(\''+l._key+'\')" class="inline-flex items-center gap-1 bg-teal/10 text-teal hover:bg-teal/20 font-bold text-[11px] px-2.5 py-1 rounded-lg transition">'+ic('play','w-2.5 h-2.5')+'</button>':'<span class="text-slate-300 text-[11px]">—</span>';
+        return '<tr class="hover:bg-slate-50/80 align-top">'+
+          '<td class="py-3.5 px-3">'+dirBadge(l.direction)+'</td>'+
+          '<td class="py-3.5 px-3"><div class="font-bold text-ink truncate cursor-pointer hover:text-teal" title="'+esc(l.name)+'" onclick="openDrawer(\''+l._key+'\')">'+(esc(l.name)||'Unknown')+'</div>'+
+            '<a href="'+(l.phone?('tel:'+esc(l.phone)):'#')+'" class="text-teal hover:underline font-semibold text-[11px]">'+(esc(l.phone)||'—')+'</a>'+
+            '<div class="text-[10px] text-slate-400 mt-0.5">'+(esc(l.callDisplay)||'')+'</div></td>'+
+          '<td class="py-3.5 px-3"><span class="inline-block px-2 py-1 rounded-md border text-[10px] font-bold uppercase '+tcls(l.temp)+'">'+(esc(l.temp)||'—')+'</span></td>'+
+          '<td class="py-3.5 px-3"><div class="font-semibold text-slate-800 truncate" title="'+esc(l.purpose)+'">'+(esc(l.purpose)||'—')+'</div><div class="text-slate-400 text-[11px] mt-0.5">'+(l.visitors?esc(l.visitors)+' visitors':'')+(l.config?(l.visitors?' · ':'')+esc(l.config):'')+'</div></td>'+
+          '<td class="py-3.5 px-3">'+visitHTML+'</td>'+
+          '<td class="py-3.5 px-3">'+cbHTML+'</td>'+
+          '<td class="py-3.5 px-3">'+outHTML+'</td>'+
+          '<td class="py-3.5 px-3">'+summaryCell+'</td>'+
+          '<td class="py-3.5 px-3 text-center">'+rec+'</td></tr>';
+      }).join('');
+    }
+
+    /* ===== pagination ===== */
+    function clampPage_(){ const pages=Math.max(1,Math.ceil(TABLE_ROWS.length/PAGE_SIZE)); if(currentPage>pages) currentPage=pages; if(currentPage<1) currentPage=1; }
+    function renderPage(){
+      const total=TABLE_ROWS.length, start=(currentPage-1)*PAGE_SIZE, slice=TABLE_ROWS.slice(start,start+PAGE_SIZE);
+      renderTable(slice); setTxt('totCount',total); setTxt('rangeLbl', total? (start+1)+'\u2013'+(start+slice.length):'0'); renderPager(total);
+    }
+    function goToPage(n){ currentPage=n; clampPage_(); renderPage(); const t=document.getElementById('tbody'); if(t) t.scrollIntoView({block:'nearest'}); }
+    function pbtn(label, enabled, onclick){ return '<button '+(enabled?('onclick="'+onclick+'"'):'disabled')+' class="px-2.5 py-1 rounded-lg border text-[11px] font-bold transition '+(enabled?'bg-white border-slate-300 text-slate-700 hover:bg-slate-50 active:scale-95':'bg-slate-100 border-slate-200 text-slate-300 cursor-not-allowed')+'">'+label+'</button>'; }
+    function renderPager(total){
+      const p=document.getElementById('pager'); if(!p) return; const pages=Math.max(1,Math.ceil(total/PAGE_SIZE));
+      if(total<=PAGE_SIZE){ p.innerHTML=''; return; }
+      p.innerHTML=pbtn('\u2039 Prev',currentPage>1,'goToPage('+(currentPage-1)+')')+'<span class="px-2.5 font-semibold text-slate-600">Page '+currentPage+' / '+pages+'</span>'+pbtn('Next \u203a',currentPage<pages,'goToPage('+(currentPage+1)+')');
+    }
+
+    /* ===== drill ===== */
+    function kpiClick(k){
+      currentPage=1;
+      activeKpi=(activeKpi===k && k!=='all')?'all':k;
+      document.querySelectorAll('.kpi').forEach(el=>el.classList.toggle('active',el.getAttribute('data-kpi')===activeKpi && activeKpi!=='all'));
+      const chip=document.getElementById('drillChip');
+      if(activeKpi==='all'){ chip.classList.add('hidden'); chip.classList.remove('flex'); }
+      else { chip.classList.remove('hidden'); chip.classList.add('flex'); setTxt('drillLabel',{visit:'Visits booked',hot:'Hot leads',callback:'Callbacks',pickup:'Pickups',noanswer:'No pickup · 3 tries'}[activeKpi]||'All'); }
+      applyFilters();
+    }
+
+    /* ===== alerts ===== */
+    function bellType(l){ return l.pickup?'pickup':(l.exec?'callback':'visit'); }
+    function bellItems(){ return ALL.filter(l=>(l.pickup||l.exec||/visit/i.test(l.outcome)) && !isAcked(l,bellType(l))); }
+    function isAcked(l,t){ return !!LOCAL_ACK[l._key+'|'+t]; }
+    function buildNotifications(){
+      const items=bellItems(); setTxt('notifBadge',items.length);
+      document.getElementById('notifBody').innerHTML = items.length ? items.sort((a,b)=>(b.callMs||0)-(a.callMs||0)).map(l=>{
+        const type=bellType(l); const tag=type==='pickup'?'🚖 Pickup':(type==='callback'?'📞 Exec callback':'📅 Visit');
+        return '<div class="px-4 py-2.5 flex items-center gap-3 hover:bg-slate-50"><div class="flex-grow min-w-0 cursor-pointer" onclick="openDrawer(\''+l._key+'\')">'+
+          '<div class="flex items-center justify-between gap-2"><span class="font-bold text-ink text-[13px] truncate">'+(esc(l.name)||'—')+'</span><span class="text-[10px] text-slate-400 shrink-0">'+(l.direction==='inbound'?'Incoming':'Outgoing')+'</span></div>'+
+          '<div class="text-[11px] text-slate-600 mt-0.5">'+tag+(l.area?' · '+esc(l.area):'')+'</div></div>'+
+          '<button class="ackBtn shrink-0 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg px-2.5 py-1.5 text-[11px] font-bold flex items-center gap-1" onclick="acknowledge(\''+l._key+'\',\''+type+'\',event)">'+ic('check','w-3 h-3')+' Done</button></div>';
+      }).join('') : '<div class="p-6 text-center text-slate-400 text-sm">Nothing needs action.</div>';
+    }
+    function acknowledge(key,type,ev){
+      if(ev) ev.stopPropagation(); const l=KEYMAP[key]; if(!l) return;
+      LOCAL_ACK[key+'|'+type]=true; buildNotifications(); renderKPIs(currentFiltered());
+      if(API_URL){
+        apiGet({action:'ack',leadId:key,type:type})
+          .then(r=>{ if(!r||!r.ok){ delete LOCAL_ACK[key+'|'+type]; buildNotifications(); toast('⚠️ Could not save — try again'); } })
+          .catch(()=>{ delete LOCAL_ACK[key+'|'+type]; buildNotifications(); toast('⚠️ Could not save — check connection'); });
+      }
+    }
+    let _seen=null;
+    function detectNew(){
+      const now=new Set(bellItems().map(l=>l._key));
+      if(_seen===null){ _seen=now; return; }
+      const fresh=[...now].filter(k=>!_seen.has(k));
+      if(fresh.length){ pingBell(); fresh.forEach(k=>{ const l=KEYMAP[k]; if(l) toast('🔔 '+(bellType(l)==='pickup'?'Pickup':bellType(l)==='callback'?'Exec callback':'Visit')+' — '+(l.name||'lead')); }); }
+      _seen=now;
+    }
+    function pingBell(){ const b=document.getElementById('notifBadge'); b.classList.remove('ping'); void b.offsetWidth; b.classList.add('ping'); }
+    function toast(msg){ const w=document.getElementById('toasts'); const el=document.createElement('div'); el.className='bg-ink text-white text-xs font-semibold px-4 py-3 rounded-lg shadow-lg max-w-xs'; el.innerText=msg; w.appendChild(el); setTimeout(()=>{ el.style.transition='opacity .4s'; el.style.opacity='0'; setTimeout(()=>el.remove(),400); },6000); }
+    function toggleNotif(){ document.getElementById('notifPanel').classList.toggle('hidden'); }
+
+    /* ===== drawer ===== */
+    function openDrawer(key){
+      const l=KEYMAP[key]; if(!l) return; drawerKey=key;
+      setTxt('dName',l.name||'Lead');
+      const ph=document.getElementById('dPhone'); ph.innerText=l.phone||'—'; ph.href=l.phone?('tel:'+l.phone):'#';
+      setTxt('dCallTime', l.callDisplay?('· '+l.callDisplay):'');
+      const di=document.getElementById('dDirIcon');
+      di.className='w-11 h-11 rounded-xl flex items-center justify-center shrink-0 '+(l.direction==='outbound'?'bg-indigo-100 text-indigo-600':'bg-teal/10 text-teal');
+      di.innerHTML=ic(l.direction==='outbound'?'arrow-up-right':'arrow-down-left','w-5 h-5');
+      setTxt('dSummary',l.summary||'No summary available.');
+      setTxt('dAction',l.action||'—');
+      const pills=[];
+      if(l.purpose) pills.push('<span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-teal/10 text-teal border border-teal/20">Intent: '+esc(l.purpose)+'</span>');
+      if(l.config) pills.push('<span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200">'+esc(l.config)+'</span>');
+      if(l.area) pills.push('<span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200">📍 '+esc(l.area)+'</span>');
+      document.getElementById('dPills').innerHTML=pills.join('');
+      setTxt('dVisitWhen', l.visitDate?('Booked for '+visitWhen(l)):'No visit booked');
+      paintArrived(!!l.arrived);
+      const a=document.getElementById('aud');
+      if(l.recordingUrl){ document.getElementById('dAudioCard').classList.remove('hidden'); document.getElementById('dNoAudio').classList.add('hidden'); a.src=l.recordingUrl; a.load(); resetPlayer(); }
+      else { document.getElementById('dAudioCard').classList.add('hidden'); document.getElementById('dNoAudio').classList.remove('hidden'); a.pause(); a.removeAttribute('src'); }
+      renderTranscript(l);
+      document.getElementById('drawer').classList.add('open');
+      const s=document.getElementById('drawerScrim'); s.classList.remove('opacity-0','pointer-events-none');
+    }
+    function closeDrawer(){ document.getElementById('aud').pause(); document.getElementById('drawer').classList.remove('open'); const s=document.getElementById('drawerScrim'); s.classList.add('opacity-0','pointer-events-none'); drawerKey=null; }
+    function renderTranscript(l){
+      const box=document.getElementById('dTranscript'); let t=l.transcript;
+      if(typeof t==='string' && t.trim()){ box.innerHTML='<pre class="text-xs text-slate-600 whitespace-pre-wrap font-sans">'+esc(t)+'</pre>'; return; }
+      if(Array.isArray(t) && t.length){
+        box.innerHTML=t.map(turn=>{ const ai=/^(ai|agent|bot|assistant|riya)/i.test(String(turn.role||turn.name||''));
+          const bg=ai?'bg-slate-100':'bg-teal/5 border border-teal/10', icon=ai?'🤖':'🧑';
+          return '<div class="'+bg+' rounded-xl p-3"><div class="flex items-center justify-between mb-1"><span class="text-[11px] font-bold text-slate-700">'+icon+' '+esc(turn.name||(ai?'Riya (Voice AI)':'Caller'))+'</span><span class="text-[10px] text-slate-400">'+esc(turn.time||'')+'</span></div><p class="text-xs text-slate-700 leading-relaxed">'+esc(turn.text||'')+'</p></div>';
+        }).join(''); return;
+      }
+      box.innerHTML='<div class="text-xs text-slate-400 italic">Full transcript not available for this call. Summary shown above. <span class="not-italic font-semibold text-teal">Send a <code class="bg-slate-100 px-1 rounded">transcript</code> field from the backend to show turn-by-turn dialogue here.</span></div>';
+    }
+    function paintArrived(arrived){
+      const v=document.getElementById('dVisited'), p=document.getElementById('dPending');
+      v.className='px-3 py-1.5 rounded-lg text-xs font-bold transition '+(arrived?'bg-emerald-500 text-white shadow':'text-slate-500');
+      p.className='px-3 py-1.5 rounded-lg text-xs font-bold transition '+(!arrived?'bg-headerNavy text-white shadow':'text-slate-500');
+    }
+    function setArrived(arrived){
+      const l=KEYMAP[drawerKey]; if(!l) return; l.arrived=arrived; paintArrived(arrived);
+      if(API_URL){
+        apiGet({action:'arrived',leadId:l._key,arrived:String(arrived)})
+          .then(r=>{ if(!r||!r.ok) toast('ℹ️ Visit status saved on screen only (not persisted to the sheet)'); })
+          .catch(()=>toast('ℹ️ Visit status saved on screen only'));
+      } else { toast('ℹ️ Saved on screen only'); }
+    }
+
+    /* ===== audio ===== */
+    function initWave(){ const wf=document.getElementById('dWave'); let h=''; const N=46; for(let i=0;i<N;i++){ const ht=20+Math.round(60*Math.abs(Math.sin(i*0.7))+Math.random()*25); h+='<span style="height:'+Math.min(100,ht)+'%"></span>'; } wf.innerHTML=h; wf.onclick=seekFromWave; }
+    function resetPlayer(){ setTxt('dProgress','0%'); setTxt('dPlayLbl','Play Audio'); document.getElementById('dPlayIcon').innerHTML=ic('play','w-4 h-4'); paintWave(0); }
+    function togglePlay(){ const a=document.getElementById('aud'); if(!a.src) return; if(a.paused){ a.play(); setTxt('dPlayLbl','Pause'); document.getElementById('dPlayIcon').innerHTML=ic('pause','w-4 h-4'); } else { a.pause(); setTxt('dPlayLbl','Play Audio'); document.getElementById('dPlayIcon').innerHTML=ic('play','w-4 h-4'); } }
+    function onMeta(){ setTxt('dDuration',mmss(document.getElementById('aud').duration)); }
+    function onTime(){ const a=document.getElementById('aud'); if(!a.duration) return; const r=a.currentTime/a.duration; setTxt('dProgress',Math.round(r*100)+'%'); paintWave(r); }
+    function onEnded(){ setTxt('dPlayLbl','Play Audio'); document.getElementById('dPlayIcon').innerHTML=ic('play','w-4 h-4'); }
+    function paintWave(ratio){ const bars=document.querySelectorAll('#dWave span'); const cut=Math.floor(bars.length*ratio); bars.forEach((b,i)=>b.classList.toggle('on',i<cut)); }
+    function seekFromWave(e){ const a=document.getElementById('aud'); if(!a.duration) return; const r=document.getElementById('dWave').getBoundingClientRect(); a.currentTime=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*a.duration; }
+    function mmss(s){ if(!s||isNaN(s)) return '—'; s=Math.round(s); return Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s'; }
+
+    /* ===== sheet + export ===== */
+    function loadSheetUrl(){ if(!API_URL) return; apiGet({action:'sheetUrl'}).then(r=>{ if(r&&r.ok&&r.url) sheetUrl=r.url; }).catch(()=>{}); }
+    function openSheet(){ if(sheetUrl){ window.open(sheetUrl,'_blank'); } else { toast('ℹ️ Sheet URL not loaded (needs API_URL + getSpreadsheetUrl on backend)'); } }
+    function exportExcel(){
+      let f=currentFiltered();
+      if(activeKpi==='visit') f=f.filter(l=>/visit/i.test(l.outcome));
+      else if(activeKpi==='hot') f=f.filter(l=>l.temp==='Hot');
+      else if(activeKpi==='callback') f=f.filter(l=>/callback/i.test(l.outcome));
+      else if(activeKpi==='pickup') f=f.filter(l=>l.pickup);
+      else if(activeKpi==='noanswer') f=f.filter(l=>l.exhausted);
+      if(!f.length){ toast('Nothing to export for this view'); return; }
+      const rows=f.map(l=>({'Direction':l.direction,'Call Time':l.callDisplay||'','Name':l.name||'','Phone':l.phone||'','Area':l.area||'','Config':l.config||'','Temperature':l.temp||'','Outcome':l.outcome||'','Purpose':l.purpose||'','Visitors':l.visitors||'','Visit Date':l.visitDate||'','Visit Time':l.visitTime||'','Callback':l.callbackAt||'','Pickup':l.pickup?'Yes':'','Exec needed':l.exec?'Yes':'','Arrived':l.arrived?'Yes':'','Summary':l.summary||'','Next step':l.action||'','Recording URL':l.recordingUrl||''}));
+      const ws=XLSX.utils.json_to_sheet(rows);
+      ws['!cols']=Object.keys(rows[0]).map(k=>({wch:k==='Summary'||k==='Next step'?40:(k==='Recording URL'?34:15)}));
+      const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Call Log');
+      const d=new Date(), stamp=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+      XLSX.writeFile(wb,'KrushnaVihar_'+(activeDir==='all'?'All':activeDir)+'_'+activeRange+'_'+stamp+'.xlsx');
+      toast('⬇️ Exported '+rows.length+' rows');
+    }
+
+    function setTxt(id,v){ const el=document.getElementById(id); if(el) el.innerText=v; }
+  </script>
+</body>
+</html>
