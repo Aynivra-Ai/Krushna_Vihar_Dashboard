@@ -732,6 +732,19 @@
       const s=document.getElementById('drawerScrim'); s.classList.remove('opacity-0','pointer-events-none');
     }
     function closeDrawer(){ document.getElementById('aud').pause(); document.getElementById('drawer').classList.remove('open'); const s=document.getElementById('drawerScrim'); s.classList.add('opacity-0','pointer-events-none'); drawerKey=null; }
+        /* Resolve a fresh, authorized recording link via the backend, then load it.
+       The stored recordingUrl (api.bolna.ai/recordings/call/{id}) can't play directly
+       since Bolna made key-auth mandatory — so we exchange it for a signed link. */
+    function loadRecording(storedUrl, audioEl){
+      const u = String(storedUrl || '');
+      // Sample data or an already-signed link: play as-is.
+      if(!/api\.bolna\.ai\/recordings\//.test(u)){ audioEl.src = u; audioEl.load(); return; }
+      const execId = u.split('?')[0].split('/').pop();
+      if(!execId) return;
+      apiGet({ action:'recording', id:execId })
+        .then(r => { if(r && r.url){ audioEl.src = r.url; audioEl.load(); } else { toast('⚠️ Recording link could not be loaded'); } })
+        .catch(() => toast('⚠️ Could not load recording'));
+    }
     function renderTranscript(l){
       const box=document.getElementById('dTranscript'); let t=l.transcript;
       if(typeof t==='string' && t.trim()){ box.innerHTML='<pre class="text-xs text-slate-600 whitespace-pre-wrap font-sans">'+esc(t)+'</pre>'; return; }
