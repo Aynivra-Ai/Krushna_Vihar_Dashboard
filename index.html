@@ -725,7 +725,7 @@
       setTxt('dVisitWhen', l.visitDate?('Booked for '+visitWhen(l)):'No visit booked');
       paintArrived(!!l.arrived);
       const a=document.getElementById('aud');
-      if(l.recordingUrl){ document.getElementById('dAudioCard').classList.remove('hidden'); document.getElementById('dNoAudio').classList.add('hidden'); a.src=l.recordingUrl; a.load(); resetPlayer(); }
+      if(l.recordingUrl){ document.getElementById('dAudioCard').classList.remove('hidden'); document.getElementById('dNoAudio').classList.add('hidden'); resetPlayer(); loadRecording(l.recordingUrl, a); }
       else { document.getElementById('dAudioCard').classList.add('hidden'); document.getElementById('dNoAudio').classList.remove('hidden'); a.pause(); a.removeAttribute('src'); }
       renderTranscript(l);
       document.getElementById('drawer').classList.add('open');
