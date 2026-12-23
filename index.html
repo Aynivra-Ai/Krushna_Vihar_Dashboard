@@ -631,7 +631,7 @@
         if(l.pickup) outHTML+=' <span class="inline-block text-[9px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-1 rounded">🚖 '+(esc(l.area)||'Pickup')+'</span>';
         const summaryCell=l.summary?'<div class="cursor-pointer group" onclick="openDrawer(\''+l._key+'\')"><p class="text-slate-600 line-clamp-2 group-hover:text-teal">'+esc(l.summary)+'</p><span class="text-[10px] text-teal font-semibold">Open ▸</span></div>':'<span class="text-slate-300">—</span>';
         const rec=l.recordingUrl?'<button onclick="openDrawer(\''+l._key+'\')" class="inline-flex items-center gap-1 bg-teal/10 text-teal hover:bg-teal/20 font-bold text-[11px] px-2.5 py-1 rounded-lg transition">'+ic('play','w-2.5 h-2.5')+'</button>':'<span class="text-slate-300 text-[11px]">—</span>';
-        return '<tr class="hover:bg-slate-50/80 align-top">'+
+        return '<tr data-key="'+esc(l._key)+'" class="hover:bg-slate-50/80 align-top cursor-pointer">'+
           '<td class="py-3.5 px-3">'+dirBadge(l.direction)+'</td>'+
           '<td class="py-3.5 px-3"><div class="font-bold text-ink truncate cursor-pointer hover:text-teal" title="'+esc(l.name)+'" onclick="openDrawer(\''+l._key+'\')">'+(esc(l.name)||'Unknown')+'</div>'+
             '<a href="'+(l.phone?('tel:'+esc(l.phone)):'#')+'" class="text-teal hover:underline font-semibold text-[11px]">'+(esc(l.phone)||'—')+'</a>'+
@@ -708,30 +708,37 @@
 
     /* ===== drawer ===== */
     function openDrawer(key){
-      const l=KEYMAP[key]; if(!l) return; drawerKey=key;
-      setTxt('dName',l.name||'Lead');
-      const ph=document.getElementById('dPhone'); ph.innerText=l.phone||'—'; ph.href=l.phone?('tel:'+l.phone):'#';
-      setTxt('dCallTime', l.callDisplay?('· '+l.callDisplay):'');
-      const di=document.getElementById('dDirIcon');
-      di.className='w-11 h-11 rounded-xl flex items-center justify-center shrink-0 '+(l.direction==='outbound'?'bg-indigo-100 text-indigo-600':'bg-teal/10 text-teal');
-      di.innerHTML=ic(l.direction==='outbound'?'arrow-up-right':'arrow-down-left','w-5 h-5');
-      setTxt('dSummary',l.summary||'No summary available.');
-      setTxt('dAction',l.action||'—');
-      const pills=[];
-      if(l.purpose) pills.push('<span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-teal/10 text-teal border border-teal/20">Intent: '+esc(l.purpose)+'</span>');
-      if(l.config) pills.push('<span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200">'+esc(l.config)+'</span>');
-      if(l.area) pills.push('<span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200">📍 '+esc(l.area)+'</span>');
-      document.getElementById('dPills').innerHTML=pills.join('');
-      setTxt('dVisitWhen', l.visitDate?('Booked for '+visitWhen(l)):'No visit booked');
-      paintArrived(!!l.arrived);
-      const a=document.getElementById('aud');
-      try {
-        if(l.recordingUrl){ document.getElementById('dAudioCard').classList.remove('hidden'); document.getElementById('dNoAudio').classList.add('hidden'); resetPlayer(); loadRecording(l.recordingUrl, a); }
-        else { document.getElementById('dAudioCard').classList.add('hidden'); document.getElementById('dNoAudio').classList.remove('hidden'); a.pause(); a.removeAttribute('src'); }
-      } catch(err){ console.warn('audio setup failed (drawer still opens):', err); }
-      renderTranscript(l);
+      // Robust lookup: exact key, then string-coerced match as a fallback.
+      let l = KEYMAP[key];
+      if(!l) l = ALL.find(x => String(x._key) === String(key));
+      if(!l){ console.warn('openDrawer: no lead found for key', key); return; }
+      drawerKey = l._key;
+
+      // Open the panel FIRST, so it always responds even if populating a field fails.
       document.getElementById('drawer').classList.add('open');
       const s=document.getElementById('drawerScrim'); s.classList.remove('opacity-0','pointer-events-none');
+
+      try {
+        setTxt('dName',l.name||'Lead');
+        const ph=document.getElementById('dPhone'); ph.innerText=l.phone||'—'; ph.href=l.phone?('tel:'+l.phone):'#';
+        setTxt('dCallTime', l.callDisplay?('· '+l.callDisplay):'');
+        const di=document.getElementById('dDirIcon');
+        di.className='w-11 h-11 rounded-xl flex items-center justify-center shrink-0 '+(l.direction==='outbound'?'bg-indigo-100 text-indigo-600':'bg-teal/10 text-teal');
+        di.innerHTML=ic(l.direction==='outbound'?'arrow-up-right':'arrow-down-left','w-5 h-5');
+        setTxt('dSummary',l.summary||'No summary available.');
+        setTxt('dAction',l.action||'—');
+        const pills=[];
+        if(l.purpose) pills.push('<span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-teal/10 text-teal border border-teal/20">Intent: '+esc(l.purpose)+'</span>');
+        if(l.config) pills.push('<span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200">'+esc(l.config)+'</span>');
+        if(l.area) pills.push('<span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200">📍 '+esc(l.area)+'</span>');
+        document.getElementById('dPills').innerHTML=pills.join('');
+        setTxt('dVisitWhen', l.visitDate?('Booked for '+visitWhen(l)):'No visit booked');
+        paintArrived(!!l.arrived);
+        const a=document.getElementById('aud');
+        if(l.recordingUrl){ document.getElementById('dAudioCard').classList.remove('hidden'); document.getElementById('dNoAudio').classList.add('hidden'); resetPlayer(); loadRecording(l.recordingUrl, a); }
+        else { document.getElementById('dAudioCard').classList.add('hidden'); document.getElementById('dNoAudio').classList.remove('hidden'); a.pause(); a.removeAttribute('src'); }
+        renderTranscript(l);
+      } catch(err){ console.warn('drawer populate failed (panel still open):', err); }
     }
     function closeDrawer(){ document.getElementById('aud').pause(); document.getElementById('drawer').classList.remove('open'); const s=document.getElementById('drawerScrim'); s.classList.add('opacity-0','pointer-events-none'); drawerKey=null; }
         /* Resolve a fresh, authorized recording link via the backend, then load it.
